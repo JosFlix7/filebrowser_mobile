@@ -155,26 +155,82 @@ class FbResource {
     if (existing is String && existing.isNotEmpty) return child;
     final name = (child['name'] ?? '') as String;
     final childIsDir = child['type'] == 'directory';
-    final parent =
-        parentPath.isEmpty || parentPath.endsWith('/') ? parentPath : '$parentPath/';
+    final parent = parentPath.isEmpty || parentPath.endsWith('/')
+        ? parentPath
+        : '$parentPath/';
     final base = parent.isEmpty ? '/$name' : '$parent$name';
     return {...child, 'path': childIsDir ? '$base/' : base};
   }
 
   static const _imageExts = {
-    'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'tif', 'tiff', 'svg'
+    'jpg',
+    'jpeg',
+    'png',
+    'gif',
+    'webp',
+    'bmp',
+    'heic',
+    'heif',
+    'tif',
+    'tiff',
+    'svg'
   };
   static const _videoExts = {
-    'mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', '3gp', 'flv', 'wmv', 'mpeg', 'mpg'
+    'mp4',
+    'mov',
+    'mkv',
+    'webm',
+    'avi',
+    'm4v',
+    '3gp',
+    'flv',
+    'wmv',
+    'mpeg',
+    'mpg'
   };
   static const _audioExts = {
-    'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'oga', 'opus', 'wma', 'aiff', 'alac'
+    'mp3',
+    'm4a',
+    'aac',
+    'wav',
+    'flac',
+    'ogg',
+    'oga',
+    'opus',
+    'wma',
+    'aiff',
+    'alac'
   };
   static const _pdfExts = {'pdf'};
   static const _textExts = {
-    'txt', 'md', 'markdown', 'log', 'json', 'yaml', 'yml', 'xml', 'csv', 'ini',
-    'conf', 'sh', 'dart', 'js', 'ts', 'html', 'htm', 'css', 'c', 'h', 'cpp',
-    'java', 'kt', 'py', 'go', 'rs', 'toml', 'rtf'
+    'txt',
+    'md',
+    'markdown',
+    'log',
+    'json',
+    'yaml',
+    'yml',
+    'xml',
+    'csv',
+    'ini',
+    'conf',
+    'sh',
+    'dart',
+    'js',
+    'ts',
+    'html',
+    'htm',
+    'css',
+    'c',
+    'h',
+    'cpp',
+    'java',
+    'kt',
+    'py',
+    'go',
+    'rs',
+    'toml',
+    'rtf'
   };
 
   String get _ext {
@@ -227,7 +283,8 @@ class FbResource {
           c = a.size.compareTo(b.size);
           break;
         case SortKey.modified:
-          c = (a.modified ?? '').compareTo(b.modified ?? ''); // ISO8601 sorts lexically
+          c = (a.modified ?? '')
+              .compareTo(b.modified ?? ''); // ISO8601 sorts lexically
           break;
       }
       if (c == 0) c = naturalCompare(a.name, b.name);
@@ -243,7 +300,10 @@ class FbResource {
 /// a `Permissions` object and the user id under `belongsTo`), so the username is
 /// supplied separately from the login form.
 class FbUser {
-  FbUser({required this.username, required this.canCreate, required this.canModify});
+  FbUser(
+      {required this.username,
+      required this.canCreate,
+      required this.canModify});
 
   final String username;
   final bool canCreate;
@@ -252,7 +312,8 @@ class FbUser {
   /// Builds a user from the decoded JWT [claims]. The session token exposes a
   /// top-level `Permissions` map (`create`/`modify`/…); [username] comes from
   /// the credentials used to log in.
-  factory FbUser.fromClaims(Map<String, dynamic> claims, {String username = ''}) {
+  factory FbUser.fromClaims(Map<String, dynamic> claims,
+      {String username = ''}) {
     final perm = (claims['Permissions'] as Map<String, dynamic>?) ??
         (claims['permissions'] as Map<String, dynamic>?) ??
         const {};
@@ -268,9 +329,17 @@ class FbUser {
 ///
 /// Results come back as a plain JSON array of `{path, type, source}` objects.
 /// [path] is absolute within the source's user scope (directories carry a
-/// trailing slash); [isDir] follows the `type` field.
+/// trailing slash); [isDir] follows the `type` field. [size] and [modified]
+/// are filled when the server sends them, so a preview cache key can change
+/// with the file. They stay at 0 and null when the payload omits them.
 class FbSearchResult {
-  FbSearchResult({required this.path, required this.isDir, this.source});
+  FbSearchResult({
+    required this.path,
+    required this.isDir,
+    this.source,
+    this.size = 0,
+    this.modified,
+  });
 
   /// Source-scoped absolute path, e.g. `/photos/img.jpg`.
   final String path;
@@ -278,6 +347,12 @@ class FbSearchResult {
 
   /// Name of the source this hit belongs to (present in multi-source results).
   final String? source;
+
+  /// Listed size in bytes, or 0 when the search payload has none.
+  final int size;
+
+  /// Server modified timestamp, kept verbatim, or null when absent.
+  final String? modified;
 
   /// The last path segment (the file/folder name), trailing slash ignored.
   String get name {
@@ -287,11 +362,16 @@ class FbSearchResult {
     return slash == -1 ? trimmed : trimmed.substring(slash + 1);
   }
 
-  factory FbSearchResult.fromJson(Map<String, dynamic> json) => FbSearchResult(
-        path: (json['path'] ?? '') as String,
-        isDir: json['type'] == 'directory',
-        source: json['source'] as String?,
-      );
+  factory FbSearchResult.fromJson(Map<String, dynamic> json) {
+    final modified = json['modified'];
+    return FbSearchResult(
+      path: (json['path'] ?? '') as String,
+      isDir: json['type'] == 'directory',
+      source: json['source'] as String?,
+      size: (json['size'] as num?)?.toInt() ?? 0,
+      modified: modified is String ? modified : null,
+    );
+  }
 }
 
 /// Disk usage for a source, derived from its entry in
@@ -410,9 +490,8 @@ class FbShare {
       expire != 0 && expire <= DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
   /// Expiry as a `DateTime` (local), or null when the share never expires.
-  DateTime? get expiresAt => expire == 0
-      ? null
-      : DateTime.fromMillisecondsSinceEpoch(expire * 1000);
+  DateTime? get expiresAt =>
+      expire == 0 ? null : DateTime.fromMillisecondsSinceEpoch(expire * 1000);
 
   factory FbShare.fromJson(Map<String, dynamic> json) => FbShare(
         hash: (json['hash'] ?? '') as String,

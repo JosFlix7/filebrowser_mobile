@@ -2,11 +2,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/models.dart';
 
+/// Layout of the file manager. [grid] is the 3-column gallery; [list] is one
+/// row per item. Absent or unknown values read back as [grid].
+enum BrowserViewMode { grid, list }
+
 /// SharedPreferences-backed store for lightweight, non-secret UI preferences.
 ///
 /// Secrets (credentials, JWT) live in `SecureStore`; this holds only durable
 /// view state. Kept intentionally small — later milestones extend it with
-/// view-mode, last-path, etc. by adding a key + typed getter/setter pair.
+/// last-path, etc. by adding a key + typed getter/setter pair.
 class PreferencesStore {
   PreferencesStore(this._prefs);
 
@@ -18,6 +22,8 @@ class PreferencesStore {
 
   static const _kSortKey = 'pref_sort_key';
   static const _kSortAsc = 'pref_sort_asc';
+  static const _kGalleryNewestFirst = 'pref_gallery_newest_first';
+  static const _kViewMode = 'pref_view_mode';
   static const _kDownloadDir = 'pref_download_dir';
   static const _kSourceName = 'pref_source_name';
 
@@ -41,6 +47,29 @@ class PreferencesStore {
   Future<void> setSort(SortKey key, bool ascending) async {
     await _prefs.setString(_kSortKey, key.name);
     await _prefs.setBool(_kSortAsc, ascending);
+  }
+
+  /// Gallery album and media order. True is newest first. This is not the
+  /// file-manager sort key.
+  bool get galleryNewestFirst => _prefs.getBool(_kGalleryNewestFirst) ?? true;
+
+  /// Persists the gallery order. [newestFirst] false is oldest first.
+  Future<void> setGalleryNewestFirst(bool newestFirst) async {
+    await _prefs.setBool(_kGalleryNewestFirst, newestFirst);
+  }
+
+  /// Persisted file-manager layout. Defaults to [BrowserViewMode.grid].
+  BrowserViewMode get viewMode {
+    final raw = _prefs.getString(_kViewMode);
+    return BrowserViewMode.values.firstWhere(
+      (mode) => mode.name == raw,
+      orElse: () => BrowserViewMode.grid,
+    );
+  }
+
+  /// Persists the file-manager layout.
+  Future<void> setViewMode(BrowserViewMode mode) async {
+    await _prefs.setString(_kViewMode, mode.name);
   }
 
   /// The last download save-location the user picked (an absolute device path

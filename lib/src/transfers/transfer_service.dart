@@ -20,7 +20,8 @@ import 'transfer_record.dart';
 /// `''`). Any other location nests under the chosen folder's own name so files
 /// still land grouped, rather than spilling into the Downloads root.
 String sharedDownloadsSubdir(String absoluteDir) {
-  final segs = p.split(absoluteDir).where((s) => s.isNotEmpty && s != '/').toList();
+  final segs =
+      p.split(absoluteDir).where((s) => s.isNotEmpty && s != '/').toList();
   final idx = segs.lastIndexWhere(
       (s) => s.toLowerCase() == 'download' || s.toLowerCase() == 'downloads');
   if (idx >= 0) return segs.sublist(idx + 1).join('/');
@@ -33,12 +34,14 @@ String sharedDownloadsSubdir(String absoluteDir) {
 ///
 ///  - `background_downloader` tasks — downloads, and uploads at or below
 ///    [defaultUploadChunkSize]. These run in a native foreground service and
-///    survive the app being backgrounded or closed, but an upload is a single
-///    POST of the raw bytes and restarts from scratch when interrupted.
-///  - [ChunkedUploadTask]s — uploads above [defaultUploadChunkSize], sent as
-///    sequential offset chunks (quantum's resumable scheme). These can pause/
-///    resume mid-file and retry transient failures by themselves, but run in
-///    the app process, so they need the app alive.
+///    survive the app being backgrounded or closed. An upload is one WebDAV
+///    PUT carrying `X-OC-Mtime` so Quantum 2.0.2 keeps the phone file's
+///    modification time. It restarts from scratch when interrupted.
+///  - [ChunkedUploadTask]s — uploads above [defaultUploadChunkSize]. A phone
+///    file with a modification time uses the same WebDAV PUT (the resources
+///    chunk protocol cannot store that time). Without a timestamp, sequential
+///    offset chunks are used. Those can pause and resume mid-file, but they
+///    run in the app process, so they need the app alive.
 ///
 /// [upload] picks the engine by file size; the actions ([pause], [resume],
 /// [cancel], [retry]) dispatch on the record's concrete type.
@@ -46,11 +49,13 @@ String sharedDownloadsSubdir(String absoluteDir) {
 /// Server specifics:
 ///  - Download:       GET `/api/resources/download?source=…&file=…` with the
 ///                    `Authorization: Bearer` header.
-///  - Upload:         POST `/api/resources?path=…&source=…&override=…` with
-///                    the raw file bytes as the body (binary, not multipart).
-///  - Chunked upload: the same POST with `X-File-Chunk-Offset` /
-///                    `X-File-Total-Size` headers per chunk — see
-///                    [FileBrowserClient.uploadChunk].
+///  - Upload:         PUT `/dav/<source>/<path>` with `X-OC-Mtime` (unix
+///                    seconds) and Basic auth whose password is the session
+///                    JWT. Quantum 2.0.2 stores that as the modification time.
+///                    It cannot store a separate creation time.
+///  - Chunked upload: POST `/api/resources` with `X-File-Chunk-Offset` /
+///                    `X-File-Total-Size` when no original mtime is available.
+///                    See [FileBrowserClient.uploadChunk].
 class TransferService {
   static const _group = 'filebrowser';
   // A separate, untracked group for the short-lived open-with cache fetch, so
@@ -216,11 +221,11 @@ class TransferService {
   }
 
   /// Enqueue an upload of [localFilePath] to [remotePath] on [client]'s
-  /// current source, picking the engine by size: files above the chunk size
-  /// go through the resumable [ChunkedUploadTask]; smaller ones as a single
-  /// background binary POST (which also keeps running when the app is closed).
-  /// [token] authenticates the single-POST path; the chunked path rides
-  /// [client]'s own token handling.
+  /// current source. Files above the chunk size go through
+  /// [ChunkedUploadTask]; smaller ones are one background WebDAV PUT, which
+  /// keeps running when the app is closed. The local modification time is
+  /// sent as `X-OC-Mtime`. [token] authenticates that PUT; the chunked path
+  /// rides [client]'s own token handling.
   Future<String> upload({
     required FileBrowserClient client,
     required String remotePath,
@@ -228,27 +233,40 @@ class TransferService {
     required String token,
     bool override = false,
   }) async {
-    final size = await File(localFilePath).length();
+    final stat = await File(localFilePath).stat();
+    final size = stat.size;
+    final modified = FileBrowserClient.mtimeHeaderValue(stat.modified) == null
+        ? null
+        : stat.modified;
     if (size > defaultUploadChunkSize) {
       return _uploadChunked(
         client: client,
         remotePath: remotePath,
         localFilePath: localFilePath,
         override: override,
+        modified: modified,
       );
+    }
+    if (!override && await client.resourceExists(remotePath)) {
+      throw StateError('Resource already exists');
     }
     // UploadTask locates the source file via baseDirectory + directory +
     // filename, so split the absolute path the file picker gave us.
     final (baseDirectory, directory, filename) =
         await Task.split(filePath: localFilePath);
+    final headers = <String, String>{
+      'Authorization': FileBrowserClient.basicAuthorization(token),
+    };
+    final stamp = FileBrowserClient.mtimeHeaderValue(modified);
+    if (stamp != null) headers[FileBrowserClient.mtimeHeaderName] = stamp;
     final task = UploadTask(
-      url: client.uploadUri(remotePath, override: override).toString(),
+      url: client.webDavUri(remotePath).toString(),
       filename: filename,
       directory: directory,
       baseDirectory: baseDirectory,
-      httpRequestMethod: 'POST',
+      httpRequestMethod: 'PUT',
       post: 'binary', // raw bytes in the body, as File Browser expects
-      headers: {'Authorization': 'Bearer $token'},
+      headers: headers,
       group: _group,
       updates: Updates.statusAndProgress,
       retries: 3,
@@ -262,14 +280,17 @@ class TransferService {
     required String remotePath,
     required String localFilePath,
     required bool override,
+    DateTime? modified,
   }) {
-    final id = 'chunked-${_chunkedSeq++}-${DateTime.now().microsecondsSinceEpoch}';
+    final id =
+        'chunked-${_chunkedSeq++}-${DateTime.now().microsecondsSinceEpoch}';
     final task = ChunkedUploadTask(
       client: client,
       remotePath: remotePath,
       localFilePath: localFilePath,
       id: id,
       override: override,
+      modified: modified,
     );
     _chunkedTasks[id] = task;
     _chunkedSubs[id] = task.updates.listen((record) {
@@ -333,7 +354,10 @@ class TransferService {
   Future<String> retry(TransferRecord record, {required String token}) async {
     switch (record) {
       case TaskTransferRecord(:final task):
-        task.headers['Authorization'] = 'Bearer $token';
+        final path = Uri.tryParse(task.url)?.path ?? '';
+        task.headers['Authorization'] = path.contains('/dav/')
+            ? FileBrowserClient.basicAuthorization(token)
+            : 'Bearer $token';
         await FileDownloader().enqueue(task);
         return task.taskId;
       case ChunkedUploadRecord():

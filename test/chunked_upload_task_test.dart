@@ -9,8 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/mock_adapter.dart';
 
 // A JWT-shaped token whose payload decodes; the client only reads exp/perms.
-const _jwt =
-    'eyJhbGciOiJIUzI1NiJ9.'
+const _jwt = 'eyJhbGciOiJIUzI1NiJ9.'
     'eyJleHAiOjk5OTk5OTk5OTksInVzZXJuYW1lIjoidCJ9.'
     'sig';
 
@@ -62,7 +61,8 @@ void main() {
     await sub.cancel();
 
     expect(adapter.requests, hasLength(3));
-    expect(adapter.requests.map((r) => r.headers['X-File-Upload-Session']).toSet(),
+    expect(
+        adapter.requests.map((r) => r.headers['X-File-Upload-Session']).toSet(),
         {'c1'});
     for (final (i, expected) in const [(0, 10), (10, 10), (20, 5)].indexed) {
       final req = adapter.requests[i];
@@ -77,6 +77,33 @@ void main() {
     expect(adapter.bodies[2].last, 24);
     expect(statuses.last, TransferStatus.complete);
     expect(task.snapshot.progress, 1.0);
+  });
+
+  test('a file with a modification time is one webdav put', () async {
+    final adapter = MockAdapter((_) => MockAdapter.text(''));
+    final client = _client(adapter);
+    final bytes = List.generate(25, (i) => i);
+    final path = await _tempFile(bytes);
+    final when = DateTime.utc(2019, 5, 4, 3, 2, 1);
+    final task = ChunkedUploadTask(
+      client: client,
+      remotePath: '/dest/big.bin',
+      localFilePath: path,
+      id: 'c1',
+      override: true,
+      modified: when,
+      chunkSize: 10,
+      retryBaseDelay: const Duration(milliseconds: 1),
+    );
+    await task.start();
+    expect(task.snapshot.status, TransferStatus.complete);
+    expect(adapter.requests, hasLength(1));
+    final req = adapter.requests.single;
+    expect(req.method, 'PUT');
+    expect(req.uri.path, '/dav/files/dest/big.bin');
+    expect(req.headers['X-OC-Mtime'], FileBrowserClient.mtimeHeaderValue(when));
+    expect(req.headers.containsKey('X-File-Chunk-Offset'), isFalse);
+    expect(adapter.bodies.single, bytes);
   });
 
   test('a 409 conflict fails immediately without retrying', () async {
@@ -97,7 +124,9 @@ void main() {
     final adapter = MockAdapter((_) {
       calls++;
       // Fail the second chunk of the first attempt; succeed afterwards.
-      return calls == 2 ? MockAdapter.json({}, status: 500) : MockAdapter.json({});
+      return calls == 2
+          ? MockAdapter.json({}, status: 500)
+          : MockAdapter.json({});
     });
     final client = _client(adapter);
     final path = await _tempFile(List.filled(15, 7));
@@ -109,9 +138,8 @@ void main() {
     await sub.cancel();
 
     // Attempt 1: offsets 0, 10 (fails). Attempt 2: offsets 0, 10.
-    final offsets = adapter.requests
-        .map((r) => r.headers['X-File-Chunk-Offset'])
-        .toList();
+    final offsets =
+        adapter.requests.map((r) => r.headers['X-File-Chunk-Offset']).toList();
     expect(offsets, ['0', '10', '0', '10']);
     expect(statuses, contains(TransferStatus.retrying));
     expect(task.snapshot.status, TransferStatus.complete);
@@ -157,8 +185,8 @@ void main() {
         .length;
     expect(sentBeforeResume, lessThan(3));
     // The graceful-pause signal went out.
-    expect(
-        adapter.requests.any((r) => r.path.contains('/resources/pause')), isTrue);
+    expect(adapter.requests.any((r) => r.path.contains('/resources/pause')),
+        isTrue);
 
     await task.resume();
     expect(task.snapshot.status, TransferStatus.complete);
@@ -167,8 +195,12 @@ void main() {
         .map((r) => r.headers['X-File-Chunk-Offset'])
         .toList();
     expect(offsets, ['0', '10', '20']); // no chunk repeated, none skipped
-    expect(adapter.requests.where((r) => r.headers.containsKey('X-File-Chunk-Offset'))
-        .map((r) => r.headers['X-File-Upload-Session']).toSet(), {'c1'});
+    expect(
+        adapter.requests
+            .where((r) => r.headers.containsKey('X-File-Chunk-Offset'))
+            .map((r) => r.headers['X-File-Upload-Session'])
+            .toSet(),
+        {'c1'});
   });
 
   test('source selection changes do not redirect an upload', () async {
@@ -178,7 +210,9 @@ void main() {
     final task = _task(client, path);
     client.setSource('another-source');
     await task.start();
-    expect(adapter.requests.every((r) => r.uri.queryParameters['source'] == 'files'),
+    expect(
+        adapter.requests
+            .every((r) => r.uri.queryParameters['source'] == 'files'),
         isTrue);
   });
 
@@ -189,7 +223,9 @@ void main() {
     final task = _task(_client(adapter), await _tempFile(List.filled(30, 3)));
     Future<void>? pause;
     final sub = task.updates.listen((r) {
-      if (pause == null && r.status == TransferStatus.running && r.progress > 0) {
+      if (pause == null &&
+          r.status == TransferStatus.running &&
+          r.progress > 0) {
         pause = task.pause();
       }
     });
@@ -204,7 +240,8 @@ void main() {
     expect(task.snapshot.status, TransferStatus.complete);
   });
 
-  test('a file truncated mid-upload fails rather than looping forever', () async {
+  test('a file truncated mid-upload fails rather than looping forever',
+      () async {
     final path = await _tempFile(List.filled(25, 3));
     final adapter = MockAdapter((_) {
       File(path).writeAsBytesSync([1, 2]);

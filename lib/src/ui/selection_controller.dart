@@ -22,6 +22,14 @@ class SelectionController extends ChangeNotifier {
 
   bool isSelected(String path) => _selected.contains(path);
 
+  /// Arms selection mode without selecting anything. The music overflow
+  /// "Select" action uses this; long-press still goes through [enter].
+  void begin() {
+    if (_active) return;
+    _active = true;
+    notifyListeners();
+  }
+
   /// Enters selection mode (if not already) and selects [path]. This is the
   /// long-press entry point: the gesture both arms the mode and picks the item.
   void enter(String path) {

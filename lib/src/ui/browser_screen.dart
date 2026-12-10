@@ -20,8 +20,10 @@ import 'breadcrumbs.dart';
 import 'destination_picker.dart';
 import 'audio_player_screen.dart';
 import 'error_display.dart';
+import 'file_details_sheet.dart';
 import 'image_gallery_screen.dart';
 import 'item_actions.dart';
+import 'preview_cache.dart';
 import 'search_screen.dart';
 import 'selection_controller.dart';
 import 'shares_screen.dart';
@@ -31,9 +33,11 @@ import 'transfers_screen.dart';
 import 'upload_conflict.dart';
 import 'video_player_screen.dart';
 
-/// Gallery-style browser: a unified grid where folders are tiles and
-/// images/videos show thumbnails. Tapping media opens an in-app viewer/player;
-/// download/upload/rename/delete are secondary actions (FAB + long-press sheet).
+/// File browser with a 3-column grid or a one-row-per-item list (icon, name,
+/// size, and date). Images and videos keep the same preview thumbnail in the
+/// grid and on the left of a list row. Tapping
+/// media opens an in-app viewer/player; download/upload/rename/delete are
+/// secondary actions (FAB + long-press sheet).
 class BrowserScreen extends StatefulWidget {
   const BrowserScreen({super.key});
 
@@ -46,6 +50,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   late Future<FbResource> _listing;
   late SortKey _sortKey;
   late bool _sortAsc;
+  late BrowserViewMode _viewMode;
 
   // Retained across rebuilds so the grid's scroll offset survives opening and
   // closing a media viewer (product item 2) and any incidental rebuild. See the
@@ -94,6 +99,16 @@ class _BrowserScreenState extends State<BrowserScreen> {
     _prefs.setSort(_sortKey, _sortAsc);
   }
 
+  /// Flips between the 3-column grid and the list. Persists so a restart
+  /// reopens on the same layout; the default, when nothing is stored, is grid.
+  void _toggleViewMode() {
+    final next = _viewMode == BrowserViewMode.grid
+        ? BrowserViewMode.list
+        : BrowserViewMode.grid;
+    setState(() => _viewMode = next);
+    _prefs.setViewMode(next);
+  }
+
   PopupMenuItem<SortKey> _sortMenuItem(SortKey key, String label) {
     final active = _sortKey == key;
     return PopupMenuItem<SortKey>(
@@ -103,7 +118,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
           SizedBox(
             width: 22,
             child: active
-                ? Icon(_sortAsc ? Icons.arrow_upward : Icons.arrow_downward, size: 18)
+                ? Icon(_sortAsc ? Icons.arrow_upward : Icons.arrow_downward,
+                    size: 18)
                 : null,
           ),
           const SizedBox(width: 8),
@@ -137,6 +153,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     final sort = _prefs.sort;
     _sortKey = sort.key;
     _sortAsc = sort.ascending;
+    _viewMode = _prefs.viewMode;
     _listing = _client.listDirectory(_path);
     // Rebuild the screen chrome (app bar / action bar) when selection changes.
     _selection.addListener(_onSelectionChanged);
@@ -146,7 +163,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
       for (final record in records) {
         if (_transferStatuses[record.id] == record.status) continue;
         if (record.isFailed) {
-          showErrorSnackBar(ScaffoldMessenger.of(context),
+          showErrorSnackBar(
+              ScaffoldMessenger.of(context),
               '${record.filename}: ${_loc.transfersStatusFailed}'
               '${record.errorMessage == null ? '' : ' (${record.errorMessage})'}');
         }
@@ -482,8 +500,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
       filename: '$base.zip',
       directory: choice.directory,
     );
-    messenger.showSnackBar(SnackBar(
-        content: Text(loc.browserDownloadingCountZip(names.length))));
+    messenger.showSnackBar(
+        SnackBar(content: Text(loc.browserDownloadingCountZip(names.length))));
   }
 
   Future<void> _moveOrCopySelected(TransferOp op) async {
@@ -630,7 +648,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
     try {
       final listing = await _client.listDirectory(_path);
       existing.addAll(listing.items.map((e) => e.name));
-    } catch (_) {/* best-effort: unknown names fall through to override=false */}
+    } catch (_) {
+      /* best-effort: unknown names fall through to override=false */
+    }
     if (!mounted) return;
     var effectiveFolder = folderName;
     var override = false;
@@ -835,8 +855,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
       // file-backed items (a stray text/link share) gets explicit feedback
       // rather than the app silently coming forward and doing nothing.
       if (shared.isNotEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(_loc.browserOnlyFilesUpload)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(_loc.browserOnlyFilesUpload)));
       }
       return;
     }
@@ -979,15 +999,31 @@ class _BrowserScreenState extends State<BrowserScreen> {
               }
               if (snap.hasError) {
                 return CopyableErrorView(
-                    message: snap.error.toString(), onRetry: () => _open(_path));
+                    message: snap.error.toString(),
+                    onRetry: () => _open(_path));
               }
               final items = snap.data?.sortedBy(_sortKey, _sortAsc) ?? const [];
               // Cache for the contextual app bar / batch actions (see field).
               _visibleItems = items;
               if (items.isEmpty) return const _EmptyView();
+              // Keyed by path and layout so each directory keeps a scroll
+              // position per mode. Tap, long-press, and selection are shared.
+              final listingKey =
+                  PageStorageKey<String>('$_path:${_viewMode.name}');
+              if (_viewMode == BrowserViewMode.list) {
+                return _ResourceList(
+                  key: listingKey,
+                  items: items,
+                  client: _client,
+                  controller: _scrollController,
+                  selectionActive: selecting,
+                  selectedPaths: _selection.selected,
+                  onTap: (item) => _handleTap(item, items),
+                  onLongPress: (item) => _handleLongPress(item, items),
+                );
+              }
               return _ResourceGrid(
-                // Keyed by path so each directory retains its own scroll position.
-                key: PageStorageKey<String>(_path),
+                key: listingKey,
                 items: items,
                 client: _client,
                 controller: _scrollController,
@@ -1028,6 +1064,15 @@ class _BrowserScreenState extends State<BrowserScreen> {
             tooltip: loc.browserSearchTooltip,
             onPressed: _openSearch),
         _transfersAction(context),
+        IconButton(
+          icon: Icon(_viewMode == BrowserViewMode.grid
+              ? Icons.view_list
+              : Icons.grid_view),
+          tooltip: _viewMode == BrowserViewMode.grid
+              ? loc.browserViewAsList
+              : loc.browserViewAsGrid,
+          onPressed: _toggleViewMode,
+        ),
         PopupMenuButton<SortKey>(
           icon: const Icon(Icons.sort),
           tooltip: loc.browserSortTooltip,
@@ -1049,7 +1094,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
             if (v == 'shares') _openShares();
             if (v == 'dlfolder') _setDownloadFolder();
             if (v == 'lock') context.read<AuthController>().signOut();
-            if (v == 'forget') context.read<AuthController>().signOut(forget: true);
+            if (v == 'forget') {
+              context.read<AuthController>().signOut(forget: true);
+            }
           },
           itemBuilder: (_) => [
             PopupMenuItem(value: 'status', child: Text(loc.statusTitle)),
@@ -1129,14 +1176,22 @@ class _BrowserScreenState extends State<BrowserScreen> {
         children: [
           _barAction(Icons.download_outlined, loc.actionDownload,
               has ? _downloadSelected : null),
-          _barAction(
-              Icons.share_outlined, loc.actionShare, has ? _shareSelected : null),
+          _barAction(Icons.share_outlined, loc.actionShare,
+              has ? _shareSelected : null),
           _barAction(Icons.drive_file_rename_outline, loc.actionRename,
               single && canModify ? _renameSelected : null),
-          _barAction(Icons.drive_file_move_outlined, loc.actionMove,
-              has && canModify ? () => _moveOrCopySelected(TransferOp.move) : null),
-          _barAction(Icons.copy_outlined, loc.actionCopy,
-              has && canModify ? () => _moveOrCopySelected(TransferOp.copy) : null),
+          _barAction(
+              Icons.drive_file_move_outlined,
+              loc.actionMove,
+              has && canModify
+                  ? () => _moveOrCopySelected(TransferOp.move)
+                  : null),
+          _barAction(
+              Icons.copy_outlined,
+              loc.actionCopy,
+              has && canModify
+                  ? () => _moveOrCopySelected(TransferOp.copy)
+                  : null),
           _barAction(Icons.delete_outline, loc.actionDelete,
               has && canModify ? _deleteSelected : null),
         ],
@@ -1273,6 +1328,14 @@ class _GalleryTile extends StatelessWidget {
             memCacheWidth: 384,
             imageUrl: client.previewUri(item.path).toString(),
             httpHeaders: client.authHeaders,
+            cacheManager: previewCache,
+            cacheKey: previewCacheKey(
+              source: client.source ?? '',
+              path: item.path,
+              size: item.size,
+              modified: item.modified,
+              previewSize: previewSizeSmall,
+            ),
             fit: BoxFit.cover,
             placeholder: (_, __) => Container(color: surface),
             errorWidget: (_, __, ___) => Container(
@@ -1286,8 +1349,8 @@ class _GalleryTile extends StatelessWidget {
               // Dark scrim disc behind the glyph so it stays visible over
               // light thumbnails.
               child: DecoratedBox(
-                decoration:
-                    BoxDecoration(color: Colors.black38, shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                    color: Colors.black38, shape: BoxShape.circle),
                 child:
                     Icon(Icons.play_circle_fill, color: Colors.white, size: 40),
               ),
@@ -1373,6 +1436,158 @@ class _GalleryTile extends StatelessWidget {
   }
 }
 
+/// One row per item: thumbnail or icon, name, size, and modified date.
+/// Gestures match [_ResourceGrid]; the parent still decides activation
+/// versus selection.
+class _ResourceList extends StatelessWidget {
+  const _ResourceList({
+    super.key,
+    required this.items,
+    required this.client,
+    required this.controller,
+    required this.selectionActive,
+    required this.selectedPaths,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final List<FbResource> items;
+  final FileBrowserClient client;
+  final ScrollController controller;
+  final bool selectionActive;
+  final Set<String> selectedPaths;
+  final ValueChanged<FbResource> onTap;
+  final ValueChanged<FbResource> onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      controller: controller,
+      itemCount: items.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (_, i) {
+        final item = items[i];
+        return _ResourceListTile(
+          item: item,
+          client: client,
+          selectionActive: selectionActive,
+          selected: selectedPaths.contains(item.path),
+          onTap: () => onTap(item),
+          onLongPress: () => onLongPress(item),
+        );
+      },
+    );
+  }
+}
+
+class _ResourceListTile extends StatelessWidget {
+  const _ResourceListTile({
+    required this.item,
+    required this.client,
+    required this.selectionActive,
+    required this.selected,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final FbResource item;
+  final FileBrowserClient client;
+  final bool selectionActive;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final size = item.isDir ? '—' : formatBytes(item.size);
+    final modified = formatModified(loc, item.modifiedAt?.toLocal());
+    return ListTile(
+      selected: selected,
+      selectedTileColor: scheme.primary.withValues(alpha: 0.12),
+      leading: item.isImage || item.isVideo
+          ? _ListThumbnail(item: item, client: client)
+          : Icon(
+              _listIconFor(item),
+              color: selected ? scheme.primary : null,
+            ),
+      title: Text(
+        item.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text('$size · $modified'),
+      trailing: selectionActive
+          ? Icon(
+              selected ? Icons.check_circle : Icons.radio_button_unchecked,
+              color: selected ? scheme.primary : scheme.outline,
+            )
+          : null,
+      onTap: onTap,
+      onLongPress: onLongPress,
+    );
+  }
+}
+
+/// Same server preview the grid uses, sized for a list row.
+class _ListThumbnail extends StatelessWidget {
+  const _ListThumbnail({required this.item, required this.client});
+
+  final FbResource item;
+  final FileBrowserClient client;
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = Theme.of(context).colorScheme.surfaceContainerHighest;
+    return SizedBox(
+      width: 56,
+      height: 56,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            CachedNetworkImage(
+              memCacheWidth: 168,
+              imageUrl: client.previewUri(item.path).toString(),
+              httpHeaders: client.authHeaders,
+              cacheManager: previewCache,
+              cacheKey: previewCacheKey(
+                source: client.source ?? '',
+                path: item.path,
+                size: item.size,
+                modified: item.modified,
+                previewSize: previewSizeSmall,
+              ),
+              fit: BoxFit.cover,
+              placeholder: (_, __) => ColoredBox(color: surface),
+              errorWidget: (_, __, ___) => ColoredBox(
+                color: surface,
+                child: Icon(item.isVideo ? Icons.movie : Icons.broken_image),
+              ),
+            ),
+            if (item.isVideo)
+              const Center(
+                child: Icon(Icons.play_circle_fill, color: Colors.white, size: 22),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+IconData _listIconFor(FbResource item) {
+  if (item.isDir) return Icons.folder;
+  if (item.isVideo) return Icons.movie;
+  if (item.isImage) return Icons.image;
+  if (item.isAudio) return Icons.audiotrack;
+  if (item.isPdf) return Icons.picture_as_pdf;
+  if (item.isText) return Icons.description;
+  return Icons.insert_drive_file;
+}
+
 class _EmptyView extends StatelessWidget {
   const _EmptyView();
   @override
@@ -1385,4 +1600,3 @@ class _EmptyView extends StatelessWidget {
     );
   }
 }
-

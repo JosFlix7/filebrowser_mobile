@@ -18,6 +18,9 @@ dependencies:
 
   # In-app media: gallery grid thumbnails, zoomable photo viewer, video player
   cached_network_image: ^3.4.0
+  # Direct dependency: preview thumbnails use one CacheManager with a long
+  # lifetime. cached_network_image already pulls this in transitively.
+  flutter_cache_manager: ^3.4.1
   photo_view: ^0.15.0
   video_player: ^2.9.0
   chewie: ^1.8.0
@@ -48,6 +51,15 @@ dependencies:
   # Typed, non-secret UI preferences (sort order, …)
   shared_preferences: ^2.3.0
 
+  # On-device gallery albums and music library (roots, tracks, playlists).
+  sqflite: ^2.4.2
+
+  # Background music: stream from the server and publish a media session.
+  just_audio: ^0.9.46
+  audio_service: ^0.18.18
+  # Music audio focus so playback keeps the session when the activity stops.
+  audio_session: ^0.1.25
+
   path: ^1.9.0
   path_provider: ^2.1.4
   receive_sharing_intent: ^1.9.0
@@ -56,6 +68,8 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
+  # In-memory SQLite for library unit tests. Not used by the Android app.
+  sqflite_common_ffi: ^2.3.6
 
 flutter:
   uses-material-design: true

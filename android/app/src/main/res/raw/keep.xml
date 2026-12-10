@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release builds shrink resources. These notification icons are referenced
+     only by name, so R8 would strip them. startForeground then fails, the
+     media notification never appears, and Android freezes playback when the
+     activity stops. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_music_note,@drawable/ic_notif_favorite,@drawable/ic_notif_favorite_border,@drawable/ic_notif_close,@drawable/audio_service_*" />

@@ -123,6 +123,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get breadcrumbsRoot => 'Files';
 
   @override
+  String get navFiles => 'Files';
+
+  @override
+  String get navGallery => 'Gallery';
+
+  @override
+  String get navMusic => 'Music';
+
+  @override
   String get browserUpTooltip => 'Up';
 
   @override
@@ -130,6 +139,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get browserSortTooltip => 'Sort';
+
+  @override
+  String get browserViewAsList => 'List view';
+
+  @override
+  String get browserViewAsGrid => 'Grid view';
 
   @override
   String get browserRefreshTooltip => 'Refresh';
@@ -145,6 +160,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sortDateModified => 'Date modified';
+
+  @override
+  String get gallerySortNewest => 'Newest first';
+
+  @override
+  String get gallerySortOldest => 'Oldest first';
 
   @override
   String get browserMenuDownloadFolder => 'Download folder';
@@ -693,5 +714,204 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String audioCouldNotPlay(String error) {
     return 'Could not play audio:\n$error';
+  }
+
+  @override
+  String get galleryPlaceholder => 'No albums yet';
+
+  @override
+  String get musicPlaceholder => 'No music yet';
+
+  @override
+  String get libraryAddFolders => 'Add folders';
+
+  @override
+  String get libraryUseFolder => 'Use this folder';
+
+  @override
+  String get libraryAddAnotherTitle => 'Add another folder?';
+
+  @override
+  String get libraryAddAnotherBody => 'You can index more than one folder.';
+
+  @override
+  String get libraryAddAnother => 'Add another';
+
+  @override
+  String get libraryManageFolders => 'Folders';
+
+  @override
+  String libraryRemoveFolderTitle(String path) {
+    return 'Stop indexing $path?';
+  }
+
+  @override
+  String get libraryRemoveFolderBody =>
+      'This removes the folder from this device. Files stay on the server.';
+
+  @override
+  String get libraryScanning => 'Updating…';
+
+  @override
+  String libraryIndexingFolder(String folder) {
+    return 'Indexing $folder';
+  }
+
+  @override
+  String get galleryEmptyHint =>
+      'Choose server folders to show their photos and videos.';
+
+  @override
+  String galleryItemCount(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get galleryAnotherAlbum => 'Another album';
+
+  @override
+  String get galleryChooseOnServer => 'Choose on server';
+
+  @override
+  String get galleryPickAlbum => 'Choose an album';
+
+  @override
+  String get galleryNoOtherAlbums => 'No other albums yet';
+
+  @override
+  String get musicEmptyHint =>
+      'Choose server folders to build your music library.';
+
+  @override
+  String get musicAllSongs => 'All songs';
+
+  @override
+  String get musicFolders => 'Folder structure';
+
+  @override
+  String get musicAlbums => 'Albums';
+
+  @override
+  String get musicArtists => 'Artists';
+
+  @override
+  String get musicPlaylists => 'Playlists';
+
+  @override
+  String get musicMostPlayed => 'Most played';
+
+  @override
+  String get musicFavorites => 'Favorites';
+
+  @override
+  String get musicPlayInOrder => 'Play in order';
+
+  @override
+  String get musicPlayShuffled => 'Shuffle';
+
+  @override
+  String get musicSelect => 'Select';
+
+  @override
+  String get musicAddToPlaylist => 'Add to playlist';
+
+  @override
+  String get musicReorder => 'Reorder';
+
+  @override
+  String get musicReorderDone => 'Done reordering';
+
+  @override
+  String get musicNoSongs => 'No songs';
+
+  @override
+  String get musicPlaylistName => 'Playlist name';
+
+  @override
+  String get musicNewPlaylist => 'New playlist';
+
+  @override
+  String musicDeletePlaylistsTitle(int count) {
+    return 'Delete $count playlist(s)?';
+  }
+
+  @override
+  String musicRemoveFromPlaylistTitle(int count) {
+    return 'Remove $count song(s) from this playlist?';
+  }
+
+  @override
+  String get musicGoToAlbum => 'Go to album';
+
+  @override
+  String get musicGoToFolder => 'Go to folder';
+
+  @override
+  String get musicBackToList => 'Back to list';
+
+  @override
+  String get musicLibraryHome => 'Music home';
+
+  @override
+  String get musicGlobalSearch => 'Search library';
+
+  @override
+  String get musicSearchHint => 'Search songs, artists, albums';
+
+  @override
+  String get musicPrevious => 'Previous';
+
+  @override
+  String get musicNext => 'Next';
+
+  @override
+  String get musicSeekBack => 'Back 10 seconds';
+
+  @override
+  String get musicSeekForward => 'Forward 10 seconds';
+
+  @override
+  String get musicFavorite => 'Favorite';
+
+  @override
+  String get musicUnfavorite => 'Remove from favorites';
+
+  @override
+  String get musicNowPlaying => 'Now playing';
+
+  @override
+  String get musicClosePlayer => 'Close player';
+
+  @override
+  String playbackCouldNotStart(String error) {
+    return 'Could not start playback: $error';
+  }
+
+  @override
+  String musicTrackCount(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count songs',
+      one: '1 song',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String musicPlayCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count plays',
+      one: '1 play',
+    );
+    return '$_temp0';
   }
 }

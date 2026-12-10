@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -12,8 +13,11 @@ String _b64(Map<String, dynamic> m) =>
 
 /// Build a quantum session JWT with the given expiry (seconds since epoch).
 /// The session token carries a top-level `Permissions` object and no username.
-String makeJwt(int expEpoch) =>
-    '${_b64({'alg': 'HS256'})}.${_b64({'exp': expEpoch, 'iss': 'FileBrowser Quantum', 'Permissions': {'create': true, 'modify': true}})}.sig';
+String makeJwt(int expEpoch) => '${_b64({'alg': 'HS256'})}.${_b64({
+          'exp': expEpoch,
+          'iss': 'FileBrowser Quantum',
+          'Permissions': {'create': true, 'modify': true}
+        })}.sig';
 
 int get _nowS => DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
@@ -73,10 +77,9 @@ void main() {
     });
 
     test('search hits /api/tools/search with sources + scope', () async {
-      final (client, adapter) = makeClient(
-          (_) => MockAdapter.json([
-                {'path': '/a.txt', 'type': 'text', 'source': 'mydisk'},
-              ]));
+      final (client, adapter) = makeClient((_) => MockAdapter.json([
+            {'path': '/a.txt', 'type': 'text', 'source': 'mydisk'},
+          ]));
       final hits = await client.search('/My Photos/2024', 'rëport space');
       final uri = adapter.requests.last.uri;
       expect(uri.path, '/api/tools/search');
@@ -251,6 +254,11 @@ void main() {
       expect(inline.queryParameters['inline'], 'true');
       expect(inline.queryParameters['source'], 'mydisk');
 
+      final audio = client.rawUri('/p/a.mp3', source: 'other');
+      expect(audio.queryParameters['file'], '/p/a.mp3');
+      expect(audio.queryParameters['inline'], isNull);
+      expect(audio.queryParameters['source'], 'other');
+
       final dl = client.rawDownloadUri('/p/v.mp4', algo: 'zip');
       expect(dl.queryParameters['file'], '/p/v.mp4');
       expect(dl.queryParameters['algo'], 'zip');
@@ -258,8 +266,8 @@ void main() {
 
     test('rawBundleDownloadUri repeats file= with full scoped paths', () {
       final (client, _) = makeClient((_) => MockAdapter.text(''));
-      final uri = client
-          .rawBundleDownloadUri('/My Photos', ['a b.jpg', 'rëp,ort.png']);
+      final uri =
+          client.rawBundleDownloadUri('/My Photos', ['a b.jpg', 'rëp,ort.png']);
       expect(uri.path, '/api/resources/download');
       expect(uri.queryParameters['algo'], 'zip');
       // Each file is the full source-scoped path, sent as a repeated param.
@@ -298,8 +306,8 @@ void main() {
         final (client, adapter) = makeClient(
             (_) => MockAdapter.json({'succeeded': [], 'failed': []}));
         await client.copy('/a', '/b', overwrite: true, keepBoth: true);
-        final body =
-            jsonDecode(adapter.requests.last.data as String) as Map<String, dynamic>;
+        final body = jsonDecode(adapter.requests.last.data as String)
+            as Map<String, dynamic>;
         expect(body['action'], 'copy');
         expect(body['overwrite'], true);
         expect(body['rename'], true);
@@ -309,8 +317,8 @@ void main() {
         final (client, adapter) = makeClient(
             (_) => MockAdapter.json({'succeeded': [], 'failed': []}));
         await client.rename('/old name', '/new name');
-        final body =
-            jsonDecode(adapter.requests.last.data as String) as Map<String, dynamic>;
+        final body = jsonDecode(adapter.requests.last.data as String)
+            as Map<String, dynamic>;
         expect(body['action'], 'rename');
         expect((body['items'] as List).single, {
           'fromSource': 'mydisk',
@@ -319,6 +327,50 @@ void main() {
           'toPath': '/new name',
         });
       });
+    });
+
+    test('mediaMetadata hits /api/media/metadata without changing source',
+        () async {
+      final (client, adapter) = makeClient((_) => MockAdapter.json({
+            'path': '/Music/Album/',
+            'type': 'directory',
+            'files': [
+              {
+                'name': 'song.mp3',
+                'metadata': {
+                  'title': 'Song',
+                  'artist': 'Artist',
+                  'album': 'Album',
+                  'track': 4,
+                  'duration': 180,
+                  'bitrate': 320000,
+                  'sampleRate': 44100,
+                  'codec': 'mp3',
+                  'albumArt': 'aGk=',
+                },
+              },
+            ],
+          }));
+      final listing =
+          await client.mediaMetadata('/Music/Album', source: 'other');
+      final uri = adapter.requests.last.uri;
+      expect(adapter.requests.last.method, 'GET');
+      expect(uri.path, '/api/media/metadata');
+      expect(uri.queryParameters['source'], 'other');
+      expect(uri.queryParameters['path'], '/Music/Album');
+      expect(uri.queryParameters['albumArt'], 'true');
+      // The override is per request. The browser's source stays put.
+      expect(client.source, 'mydisk');
+      final meta = listing.items.single.metadata!;
+      expect(meta.title, 'Song');
+      expect(meta.artist, 'Artist');
+      expect(meta.album, 'Album');
+      expect(meta.track, 4);
+      expect(meta.durationSeconds, 180);
+      expect(meta.bitrate, 320000);
+      expect(meta.sampleRate, 44100);
+      expect(meta.codec, 'mp3');
+      expect(meta.albumArt, 'aGk=');
     });
   });
 
@@ -359,12 +411,76 @@ void main() {
             : MockAdapter.json({});
       });
       final bytes = Uint8List.fromList(List.generate(256, (i) => i));
-      await client.uploadChunk('/big.apk', sessionId: 'renew-session',
-          offset: 0, totalSize: bytes.length, bytes: bytes);
+      await client.uploadChunk('/big.apk',
+          sessionId: 'renew-session',
+          offset: 0,
+          totalSize: bytes.length,
+          bytes: bytes);
       expect(adapter.bodies.first, bytes);
       expect(adapter.bodies.last, bytes);
-      expect(adapter.requests.last.headers['X-File-Upload-Session'], 'renew-session');
+      expect(adapter.requests.last.headers['X-File-Upload-Session'],
+          'renew-session');
     });
+    test('mtime header is unix seconds and webdav carries it', () async {
+      expect(
+        FileBrowserClient.mtimeHeaderValue(DateTime.utc(1970, 1, 1, 0, 0, 10)),
+        '10',
+      );
+      expect(FileBrowserClient.mtimeHeaderValue(null), isNull);
+      expect(
+        FileBrowserClient.mtimeHeaderValue(DateTime.utc(1969, 12, 31)),
+        isNull,
+      );
+
+      final (client, adapter) = makeClient((_) => MockAdapter.text(''));
+      expect(
+        client.webDavUri('/My Photos/a b.jpg').pathSegments,
+        ['dav', 'mydisk', 'My Photos', 'a b.jpg'],
+      );
+      final when = DateTime.utc(2020, 1, 2, 3, 4, 5);
+      final bytes = Uint8List.fromList(const [1, 2, 3, 4]);
+      await client.putWebDav(
+        '/dir/kept.bin',
+        body: Stream.value(bytes),
+        length: bytes.length,
+        modified: when,
+        override: true,
+      );
+      final req = adapter.requests.single;
+      expect(req.method, 'PUT');
+      expect(req.uri.path, '/dav/mydisk/dir/kept.bin');
+      expect(
+        req.headers['X-OC-Mtime'],
+        FileBrowserClient.mtimeHeaderValue(when),
+      );
+      expect(req.headers['Authorization'], startsWith('Basic '));
+      final decoded = utf8.decode(
+        base64Decode(
+          (req.headers['Authorization'] as String).substring('Basic '.length),
+        ),
+      );
+      expect(decoded, 'token:$liveToken');
+      expect(adapter.bodies.single, bytes);
+    });
+
+    test('uploadChunk can carry the same mtime headers', () async {
+      final (client, adapter) = makeClient((_) => MockAdapter.json({}));
+      final when = DateTime.utc(2020, 6, 1);
+      await client.uploadChunk(
+        '/dir/big.bin',
+        sessionId: 's',
+        offset: 0,
+        totalSize: 4,
+        bytes: Uint8List.fromList(const [9, 9, 9, 9]),
+        modified: when,
+      );
+      final headers = adapter.requests.single.headers;
+      final stamp = FileBrowserClient.mtimeHeaderValue(when);
+      expect(headers['X-OC-Mtime'], stamp);
+      expect(headers['X-File-Mtime'], stamp);
+      expect(headers['X-File-Chunk-Offset'], '0');
+    });
+
     test('uploadChunk posts raw bytes with offset/total headers', () async {
       final (client, adapter) = makeClient((_) => MockAdapter.json({}));
       final bytes = List<int>.generate(8, (i) => i);
@@ -456,7 +572,8 @@ void main() {
       expect(expiredFired, isFalse);
     });
 
-    test('401 then failed renew -> SessionExpiredException + callback', () async {
+    test('401 then failed renew -> SessionExpiredException + callback',
+        () async {
       final adapter = MockAdapter((o) {
         if (o.uri.path.endsWith('/api/auth/renew')) {
           return MockAdapter.json({}, status: 401);

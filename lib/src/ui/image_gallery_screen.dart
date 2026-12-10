@@ -8,6 +8,7 @@ import '../api/filebrowser_client.dart';
 import '../api/models.dart';
 import 'file_details_sheet.dart';
 import 'item_actions.dart';
+import 'preview_cache.dart';
 
 /// Full-screen, swipeable, pinch-to-zoom photo viewer over the images in a
 /// directory. Uses the server's large preview (a transcoded JPEG) so exotic
@@ -126,17 +127,44 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
             const Center(child: CircularProgressIndicator()),
         builder: (context, i) {
           final item = _images[i];
-          return PhotoViewGalleryPageOptions(
-            imageProvider: CachedNetworkImageProvider(
-              widget.client.previewUri(item.path, size: 'large').toString(),
-              headers: widget.client.authHeaders,
-            ),
-            minScale: PhotoViewComputedScale.contained,
-            maxScale: PhotoViewComputedScale.covered * 4,
-            heroAttributes: PhotoViewHeroAttributes(tag: item.path),
+          return serverPreviewPage(
+            client: widget.client,
+            path: item.path,
+            size: item.size,
+            modified: item.modified,
+            heroTag: item.path,
           );
         },
       ),
     );
   }
+}
+
+/// Large server preview used by the file viewer and the mixed album pager.
+PhotoViewGalleryPageOptions serverPreviewPage({
+  required FileBrowserClient client,
+  required String path,
+  String? source,
+  int size = 0,
+  String? modified,
+  Object? heroTag,
+}) {
+  return PhotoViewGalleryPageOptions(
+    imageProvider: CachedNetworkImageProvider(
+      client.previewUri(path, size: 'large', source: source).toString(),
+      headers: client.authHeaders,
+      cacheManager: previewCache,
+      cacheKey: previewCacheKey(
+        source: source ?? client.source ?? '',
+        path: path,
+        size: size,
+        modified: modified,
+        previewSize: previewSizeLarge,
+      ),
+    ),
+    minScale: PhotoViewComputedScale.contained,
+    maxScale: PhotoViewComputedScale.covered * 4,
+    heroAttributes:
+        heroTag == null ? null : PhotoViewHeroAttributes(tag: heroTag),
+  );
 }

@@ -6,3 +6,5 @@
 -keep class com.it_nomads.fluttersecurestorage.** { *; }
 # local_auth (BiometricPrompt / crypto)
 -keep class androidx.biometric.** { *; }
+# audio_service media session
+-keep class com.ryanheise.audioservice.** { *; }

@@ -129,6 +129,19 @@ void main() {
       expect(r.path, '/a/b/c.txt');
       expect(r.name, 'c.txt');
       expect(r.source, 'mydisk');
+      expect(r.size, 0);
+      expect(r.modified, isNull);
+    });
+
+    test('keeps size and modified when the server sends them', () {
+      final r = FbSearchResult.fromJson({
+        'type': 'image',
+        'path': '/a/b.jpg',
+        'size': 42,
+        'modified': '2024-01-01T00:00:00Z',
+      });
+      expect(r.size, 42);
+      expect(r.modified, '2024-01-01T00:00:00Z');
     });
 
     test('directory hit (type=directory, trailing slash) names the folder', () {
@@ -139,7 +152,8 @@ void main() {
   });
 
   group('FbServerCaps', () {
-    test('parses signup (auth.methods.password) and frontend branding name', () {
+    test('parses signup (auth.methods.password) and frontend branding name',
+        () {
       final caps = FbServerCaps.fromJson({
         'auth': {
           'methods': {
@@ -208,8 +222,12 @@ void main() {
   group('FbResource type helpers', () {
     FbResource file({String name = 'f', String? ext, String? type}) =>
         FbResource(
-            path: '/$name', name: name, size: 1, isDir: false,
-            extension: ext, type: type);
+            path: '/$name',
+            name: name,
+            size: 1,
+            isDir: false,
+            extension: ext,
+            type: type);
 
     test('isAudio by extension and by type field', () {
       expect(file(name: 'song.mp3').isAudio, isTrue);
@@ -245,8 +263,7 @@ void main() {
   });
 
   group('FbResource.activation (open-with routing)', () {
-    FbResource res(
-            {required String name, bool isDir = false, String? type}) =>
+    FbResource res({required String name, bool isDir = false, String? type}) =>
         FbResource(
             path: '/$name', name: name, size: 1, isDir: isDir, type: type);
 
@@ -291,8 +308,8 @@ void main() {
 
     test('null when absent or unparseable', () {
       expect(
-        FbResource.fromJson({'path': '/a', 'name': 'a', 'size': 0, 'isDir': true})
-            .modifiedAt,
+        FbResource.fromJson(
+            {'path': '/a', 'name': 'a', 'size': 0, 'isDir': true}).modifiedAt,
         isNull,
       );
       expect(

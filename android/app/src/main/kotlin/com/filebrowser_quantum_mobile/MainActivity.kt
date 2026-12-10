@@ -1,6 +1,13 @@
 package com.filebrowser_quantum_mobile
 
-import io.flutter.embedding.android.FlutterFragmentActivity
+import com.ryanheise.audioservice.AudioServiceFragmentActivity
+import io.flutter.embedding.engine.FlutterEngine
 
-// FlutterFragmentActivity is required by local_auth for the biometric prompt.
-class MainActivity : FlutterFragmentActivity()
+// AudioServiceFragmentActivity extends FlutterFragmentActivity, which
+// local_auth needs for the biometric prompt, and keeps the media session engine.
+class MainActivity : AudioServiceFragmentActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        SpectrumBridge.register(flutterEngine)
+    }
+}

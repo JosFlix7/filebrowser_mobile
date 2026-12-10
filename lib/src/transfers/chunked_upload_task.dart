@@ -10,7 +10,7 @@ import 'transfer_record.dart';
 
 /// Chunk size for chunked uploads, matching the server-side default
 /// (`userDefaults.fileLoading.uploadChunkSizeMb` = 10). Files at or below this
-/// size go out as a single background POST instead (see [TransferService]).
+/// size go out as a single WebDAV PUT instead (see [TransferService]).
 const int defaultUploadChunkSize = 10 * 1024 * 1024;
 
 /// One resumable upload, driven chunk-by-chunk through
@@ -43,6 +43,7 @@ class ChunkedUploadTask {
     required this.localFilePath,
     required String id,
     this.override = false,
+    this.modified,
     this.chunkSize = defaultUploadChunkSize,
     this.maxAttempts = 5,
     this.retryBaseDelay = const Duration(seconds: 2),
@@ -57,6 +58,12 @@ class ChunkedUploadTask {
   final String remotePath;
   final String localFilePath;
   final bool override;
+
+  /// Original local modification time. When set, the file is uploaded with
+  /// one WebDAV PUT so Quantum 2.0.2 stores that time. The offset-chunk
+  /// protocol cannot. Null keeps the resumable chunk path.
+  final DateTime? modified;
+
   final int chunkSize;
 
   /// Total tries per upload (first attempt + automatic restarts).
@@ -132,11 +139,16 @@ class ChunkedUploadTask {
   Future<void> pause() async {
     if (_status != TransferStatus.running) return;
     _pauseRequested = true;
-    try {
-      await _client.pauseUpload(remotePath, sourceName: _source);
-    } on DioException {
-      // The signal is best-effort: without it an aborted chunk just costs a
-      // restart from 0 on resume. Never continue from an unconfirmed offset.
+    if (modified == null) {
+      try {
+        await _client.pauseUpload(remotePath, sourceName: _source);
+      } on DioException {
+        // The signal is best-effort: without it an aborted chunk just costs a
+        // restart from 0 on resume. Never continue from an unconfirmed offset.
+        _restartOnResume = true;
+      }
+    } else {
+      // A WebDAV PUT has no committed offset to resume from.
       _restartOnResume = true;
     }
     _inflight?.cancel();
@@ -155,6 +167,12 @@ class ChunkedUploadTask {
   }
 
   Future<void> _run() async {
+    final modified = this.modified;
+    if (modified != null &&
+        FileBrowserClient.mtimeHeaderValue(modified) != null) {
+      await _runWebDav(modified);
+      return;
+    }
     RandomAccessFile? file;
     try {
       file = await File(localFilePath).open();
@@ -189,6 +207,7 @@ class ChunkedUploadTask {
             sessionId: _id,
             sourceName: _source,
             override: override,
+            modified: modified,
             cancelToken: token,
             onSendProgress: (sent, _) => _emitThrottled(
                 _total == 0 ? 1.0 : (_committed + sent) / _total),
@@ -206,6 +225,43 @@ class ChunkedUploadTask {
       _settle(TransferStatus.failed);
     } finally {
       await file?.close();
+    }
+  }
+
+  /// One WebDAV PUT of the local file, with its original modification time.
+  Future<void> _runWebDav(DateTime modified) async {
+    while (_status == TransferStatus.running) {
+      if (_cancelRequested) {
+        _settle(TransferStatus.canceled);
+        return;
+      }
+      if (_pauseRequested) {
+        _pause();
+        return;
+      }
+      final token = _inflight = CancelToken();
+      try {
+        final file = File(localFilePath);
+        await _client.putWebDav(
+          remotePath,
+          body: file.openRead(),
+          length: _total,
+          modified: modified,
+          sourceName: _source,
+          override: override,
+          cancelToken: token,
+          onSendProgress: (sent, total) => _emitThrottled(
+            total == 0 ? 1.0 : sent / total,
+          ),
+        );
+        _committed = _total;
+        _settle(TransferStatus.complete);
+        return;
+      } on DioException catch (e) {
+        if (!await _handleChunkError(e)) return;
+      } finally {
+        _inflight = null;
+      }
     }
   }
 
@@ -254,8 +310,7 @@ class ChunkedUploadTask {
     _emit(status == TransferStatus.complete ? 1.0 : _progress());
   }
 
-  double _progress() =>
-      _total <= 0 ? 0 : (_committed / _total).clamp(0.0, 1.0);
+  double _progress() => _total <= 0 ? 0 : (_committed / _total).clamp(0.0, 1.0);
 
   double _lastEmitted = -1;
 

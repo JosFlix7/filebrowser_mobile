@@ -5,7 +5,7 @@ import '../l10n/app_localizations.dart';
 import 'auth/auth_controller.dart';
 import 'data/preferences_store.dart';
 import 'transfers/transfer_service.dart';
-import 'ui/browser_screen.dart';
+import 'ui/home_shell.dart';
 import 'ui/login_screen.dart';
 
 class FileBrowserApp extends StatelessWidget {
@@ -51,7 +51,7 @@ class FileBrowserApp extends StatelessWidget {
   }
 }
 
-/// Routes between setup, lock, and the browser based on [AuthStage].
+/// Routes between setup, lock, source selection, and the signed-in shell.
 class _AuthGate extends StatelessWidget {
   const _AuthGate();
 
@@ -66,7 +66,7 @@ class _AuthGate extends StatelessWidget {
       case AuthStage.needsSource:
         return const SourceSelectScreen();
       case AuthStage.authenticated:
-        return const BrowserScreen();
+        return const HomeShell();
       case AuthStage.busy:
         return const Scaffold(
           body: Center(child: CircularProgressIndicator()),

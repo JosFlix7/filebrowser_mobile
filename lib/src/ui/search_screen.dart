@@ -8,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../api/filebrowser_client.dart';
 import '../api/models.dart';
 import 'error_display.dart';
+import 'preview_cache.dart';
 
 /// What a tapped search hit resolves to. Drives the browser's dispatch
 /// (navigate / open viewer / show actions) without the search screen needing to
@@ -259,8 +260,18 @@ class _ResultTile extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               CachedNetworkImage(
-                imageUrl: client.previewUri(absolutePath).toString(),
+                imageUrl: client
+                    .previewUri(absolutePath, source: result.source)
+                    .toString(),
                 httpHeaders: client.authHeaders,
+                cacheManager: previewCache,
+                cacheKey: previewCacheKey(
+                  source: result.source ?? client.source ?? '',
+                  path: absolutePath,
+                  size: result.size,
+                  modified: result.modified,
+                  previewSize: previewSizeSmall,
+                ),
                 fit: BoxFit.cover,
                 placeholder: (_, __) => Container(color: surface),
                 errorWidget: (_, __, ___) => Container(

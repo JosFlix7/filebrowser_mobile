@@ -26,10 +26,50 @@ void main() {
     expect(reopened.sort, (key: SortKey.size, ascending: false));
   });
 
+  test('gallery order defaults to newest first and does not use the file sort',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'pref_sort_key': 'size',
+      'pref_sort_asc': false,
+    });
+    final store = await PreferencesStore.create();
+    expect(store.galleryNewestFirst, isTrue);
+    expect(store.sortKey, SortKey.size);
+
+    await store.setGalleryNewestFirst(false);
+    expect(store.galleryNewestFirst, isFalse);
+    expect(store.sort, (key: SortKey.size, ascending: false));
+
+    final reopened = await PreferencesStore.create();
+    expect(reopened.galleryNewestFirst, isFalse);
+  });
+
   test('falls back to defaults on an unknown persisted key', () async {
     SharedPreferences.setMockInitialValues({'pref_sort_key': 'bogus'});
     final store = await PreferencesStore.create();
     expect(store.sortKey, SortKey.name);
+  });
+
+  test('view mode defaults to grid when nothing is stored', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await PreferencesStore.create();
+    expect(store.viewMode, BrowserViewMode.grid);
+  });
+
+  test('round-trips a view mode and survives a reopen', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = await PreferencesStore.create();
+    await store.setViewMode(BrowserViewMode.list);
+    expect(store.viewMode, BrowserViewMode.list);
+
+    final reopened = await PreferencesStore.create();
+    expect(reopened.viewMode, BrowserViewMode.list);
+  });
+
+  test('falls back to grid on an unknown view mode', () async {
+    SharedPreferences.setMockInitialValues({'pref_view_mode': 'bogus'});
+    final store = await PreferencesStore.create();
+    expect(store.viewMode, BrowserViewMode.grid);
   });
 
   test('download dir is null when never set', () async {

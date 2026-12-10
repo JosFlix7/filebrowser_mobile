@@ -316,6 +316,24 @@ abstract class AppLocalizations {
   /// **'Files'**
   String get breadcrumbsRoot;
 
+  /// Bottom navigation label: file manager
+  ///
+  /// In en, this message translates to:
+  /// **'Files'**
+  String get navFiles;
+
+  /// Bottom navigation label: photo and video gallery
+  ///
+  /// In en, this message translates to:
+  /// **'Gallery'**
+  String get navGallery;
+
+  /// Bottom navigation label: music library
+  ///
+  /// In en, this message translates to:
+  /// **'Music'**
+  String get navMusic;
+
   /// Tooltip: navigate to the parent directory
   ///
   /// In en, this message translates to:
@@ -333,6 +351,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sort'**
   String get browserSortTooltip;
+
+  /// Tooltip: switch the file listing from the grid to a list
+  ///
+  /// In en, this message translates to:
+  /// **'List view'**
+  String get browserViewAsList;
+
+  /// Tooltip: switch the file listing from the list to the grid
+  ///
+  /// In en, this message translates to:
+  /// **'Grid view'**
+  String get browserViewAsGrid;
 
   /// Tooltip: reload the directory listing
   ///
@@ -363,6 +393,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Date modified'**
   String get sortDateModified;
+
+  /// Gallery order: most recently modified first
+  ///
+  /// In en, this message translates to:
+  /// **'Newest first'**
+  String get gallerySortNewest;
+
+  /// Gallery order: least recently modified first
+  ///
+  /// In en, this message translates to:
+  /// **'Oldest first'**
+  String get gallerySortOldest;
 
   /// Overflow menu: choose the default download folder
   ///
@@ -1229,6 +1271,330 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not play audio:\n{error}'**
   String audioCouldNotPlay(String error);
+
+  /// Empty state title when no gallery folders are indexed
+  ///
+  /// In en, this message translates to:
+  /// **'No albums yet'**
+  String get galleryPlaceholder;
+
+  /// Empty state title when no music folders are indexed
+  ///
+  /// In en, this message translates to:
+  /// **'No music yet'**
+  String get musicPlaceholder;
+
+  /// Button that opens the server folder picker for a library
+  ///
+  /// In en, this message translates to:
+  /// **'Add folders'**
+  String get libraryAddFolders;
+
+  /// Destination picker confirm when indexing a folder
+  ///
+  /// In en, this message translates to:
+  /// **'Use this folder'**
+  String get libraryUseFolder;
+
+  /// Prompt title after a library folder is added
+  ///
+  /// In en, this message translates to:
+  /// **'Add another folder?'**
+  String get libraryAddAnotherTitle;
+
+  /// Prompt body after a library folder is added
+  ///
+  /// In en, this message translates to:
+  /// **'You can index more than one folder.'**
+  String get libraryAddAnotherBody;
+
+  /// Confirm button to pick another library folder
+  ///
+  /// In en, this message translates to:
+  /// **'Add another'**
+  String get libraryAddAnother;
+
+  /// Tooltip and title for the indexed-folder list
+  ///
+  /// In en, this message translates to:
+  /// **'Folders'**
+  String get libraryManageFolders;
+
+  /// Confirm removing a folder from the on-device index
+  ///
+  /// In en, this message translates to:
+  /// **'Stop indexing {path}?'**
+  String libraryRemoveFolderTitle(String path);
+
+  /// Body of the remove-folder confirmation
+  ///
+  /// In en, this message translates to:
+  /// **'This removes the folder from this device. Files stay on the server.'**
+  String get libraryRemoveFolderBody;
+
+  /// Shown while a library scan is running
+  ///
+  /// In en, this message translates to:
+  /// **'Updating…'**
+  String get libraryScanning;
+
+  /// Shown while a chosen folder is being scanned into Gallery or Music
+  ///
+  /// In en, this message translates to:
+  /// **'Indexing {folder}'**
+  String libraryIndexingFolder(String folder);
+
+  /// Gallery empty-state explanation
+  ///
+  /// In en, this message translates to:
+  /// **'Choose server folders to show their photos and videos.'**
+  String get galleryEmptyHint;
+
+  /// Album tile subtitle: number of photos and videos
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item} other{{count} items}}'**
+  String galleryItemCount(num count);
+
+  /// Move/copy destination: an indexed album
+  ///
+  /// In en, this message translates to:
+  /// **'Another album'**
+  String get galleryAnotherAlbum;
+
+  /// Move/copy destination: open the server folder picker
+  ///
+  /// In en, this message translates to:
+  /// **'Choose on server'**
+  String get galleryChooseOnServer;
+
+  /// Title of the album destination list
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an album'**
+  String get galleryPickAlbum;
+
+  /// Shown when move/copy has no other indexed album
+  ///
+  /// In en, this message translates to:
+  /// **'No other albums yet'**
+  String get galleryNoOtherAlbums;
+
+  /// Music empty-state explanation
+  ///
+  /// In en, this message translates to:
+  /// **'Choose server folders to build your music library.'**
+  String get musicEmptyHint;
+
+  /// Music home and artist row: every song
+  ///
+  /// In en, this message translates to:
+  /// **'All songs'**
+  String get musicAllSongs;
+
+  /// Music home: browse indexed folders
+  ///
+  /// In en, this message translates to:
+  /// **'Folder structure'**
+  String get musicFolders;
+
+  /// Music home: albums
+  ///
+  /// In en, this message translates to:
+  /// **'Albums'**
+  String get musicAlbums;
+
+  /// Music home: artists
+  ///
+  /// In en, this message translates to:
+  /// **'Artists'**
+  String get musicArtists;
+
+  /// Music home: on-device playlists
+  ///
+  /// In en, this message translates to:
+  /// **'Playlists'**
+  String get musicPlaylists;
+
+  /// Music home: tracks played at least once
+  ///
+  /// In en, this message translates to:
+  /// **'Most played'**
+  String get musicMostPlayed;
+
+  /// Music home: hearted tracks
+  ///
+  /// In en, this message translates to:
+  /// **'Favorites'**
+  String get musicFavorites;
+
+  /// Play the visible list from the start
+  ///
+  /// In en, this message translates to:
+  /// **'Play in order'**
+  String get musicPlayInOrder;
+
+  /// Play the visible list in random order
+  ///
+  /// In en, this message translates to:
+  /// **'Shuffle'**
+  String get musicPlayShuffled;
+
+  /// Overflow action that starts selection
+  ///
+  /// In en, this message translates to:
+  /// **'Select'**
+  String get musicSelect;
+
+  /// Add the selection or the current song to a playlist
+  ///
+  /// In en, this message translates to:
+  /// **'Add to playlist'**
+  String get musicAddToPlaylist;
+
+  /// Overflow action that reorders a playlist
+  ///
+  /// In en, this message translates to:
+  /// **'Reorder'**
+  String get musicReorder;
+
+  /// Overflow action that leaves playlist reorder mode
+  ///
+  /// In en, this message translates to:
+  /// **'Done reordering'**
+  String get musicReorderDone;
+
+  /// Empty track list
+  ///
+  /// In en, this message translates to:
+  /// **'No songs'**
+  String get musicNoSongs;
+
+  /// Label of the new-playlist field
+  ///
+  /// In en, this message translates to:
+  /// **'Playlist name'**
+  String get musicPlaylistName;
+
+  /// Create a playlist
+  ///
+  /// In en, this message translates to:
+  /// **'New playlist'**
+  String get musicNewPlaylist;
+
+  /// Confirm deleting playlists from this device
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {count} playlist(s)?'**
+  String musicDeletePlaylistsTitle(int count);
+
+  /// Confirm removing tracks from a playlist
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {count} song(s) from this playlist?'**
+  String musicRemoveFromPlaylistTitle(int count);
+
+  /// Now playing menu: open the current album
+  ///
+  /// In en, this message translates to:
+  /// **'Go to album'**
+  String get musicGoToAlbum;
+
+  /// Now playing menu: open the track's folder
+  ///
+  /// In en, this message translates to:
+  /// **'Go to folder'**
+  String get musicGoToFolder;
+
+  /// Mini bar action: open the list that supplied the queue
+  ///
+  /// In en, this message translates to:
+  /// **'Back to list'**
+  String get musicBackToList;
+
+  /// Mini bar action: music library home
+  ///
+  /// In en, this message translates to:
+  /// **'Music home'**
+  String get musicLibraryHome;
+
+  /// Mini bar action: search every indexed song
+  ///
+  /// In en, this message translates to:
+  /// **'Search library'**
+  String get musicGlobalSearch;
+
+  /// Hint for music search
+  ///
+  /// In en, this message translates to:
+  /// **'Search songs, artists, albums'**
+  String get musicSearchHint;
+
+  /// Skip to the previous track
+  ///
+  /// In en, this message translates to:
+  /// **'Previous'**
+  String get musicPrevious;
+
+  /// Skip to the next track
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get musicNext;
+
+  /// Now playing: seek backward 10 seconds
+  ///
+  /// In en, this message translates to:
+  /// **'Back 10 seconds'**
+  String get musicSeekBack;
+
+  /// Now playing: seek forward 10 seconds
+  ///
+  /// In en, this message translates to:
+  /// **'Forward 10 seconds'**
+  String get musicSeekForward;
+
+  /// Heart the current song
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite'**
+  String get musicFavorite;
+
+  /// Remove the heart from the current song
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from favorites'**
+  String get musicUnfavorite;
+
+  /// Now playing screen title
+  ///
+  /// In en, this message translates to:
+  /// **'Now playing'**
+  String get musicNowPlaying;
+
+  /// Stop playback and dismiss the queue
+  ///
+  /// In en, this message translates to:
+  /// **'Close player'**
+  String get musicClosePlayer;
+
+  /// Snackbar when the queue fails to load
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start playback: {error}'**
+  String playbackCouldNotStart(String error);
+
+  /// Subtitle for an artist, album, or playlist count
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 song} other{{count} songs}}'**
+  String musicTrackCount(num count);
+
+  /// Most played row: times this track has been played, under the duration
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 play} other{{count} plays}}'**
+  String musicPlayCount(int count);
 }
 
 class _AppLocalizationsDelegate

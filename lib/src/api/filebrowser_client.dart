@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import 'media_metadata.dart';
 import 'models.dart';
 
 /// Thrown when the session can no longer be refreshed: a 401 was met and a
@@ -63,6 +64,11 @@ class FileBrowserClient {
   static const _kRetriedMarker = '__fb_retried__';
   static const _kUploadBytes = '__fb_upload_bytes__';
 
+  /// Quantum 2.0.2 WebDAV uploads store this as the file's modification time.
+  /// Unix seconds. A later resources API uses the same value as `X-File-Mtime`.
+  static const mtimeHeaderName = 'X-OC-Mtime';
+  static const restMtimeHeaderName = 'X-File-Mtime';
+
   String? _token;
   String? _source;
   bool _renewPending = false;
@@ -83,7 +89,10 @@ class FileBrowserClient {
   String? get source => _source;
 
   /// Selects the current source (see [source]).
-  void setSource(String name) => _source = name;
+  ///
+  /// Pass null to clear the selection so later requests omit `source`. A scan
+  /// does this when restoring whatever source the browser had selected.
+  void setSource(String? name) => _source = name;
 
   /// Adopt a JWT obtained out-of-band (e.g. restored from secure storage).
   void adoptToken(String token) {
@@ -94,6 +103,19 @@ class FileBrowserClient {
   /// Decode the permissions claim from a JWT. The username is not carried in the
   /// token, so it is left blank here (the login flow knows it).
   static FbUser userFromToken(String jwt) => _decodeUser(jwt);
+
+  /// Unix seconds for [mtimeHeaderName], or null when [modified] is missing
+  /// or not a positive timestamp. Quantum ignores a missing or invalid value.
+  static String? mtimeHeaderValue(DateTime? modified) {
+    if (modified == null) return null;
+    final seconds = modified.toUtc().millisecondsSinceEpoch ~/ 1000;
+    if (seconds <= 0) return null;
+    return '$seconds';
+  }
+
+  /// WebDAV Basic password is the session JWT. The username is ignored.
+  static String basicAuthorization(String token) =>
+      'Basic ${base64Encode(utf8.encode('token:$token'))}';
 
   /// Whether [jwt] is well-formed and not within [margin] of expiring.
   static bool isTokenValid(String jwt,
@@ -158,7 +180,8 @@ class FileBrowserClient {
   /// Quantum takes the username via query and the password (URL-encoded) and
   /// optional TOTP code via the `X-Password`/`X-Secret` headers; the JWT comes
   /// back as a plain-text body.
-  Future<FbUser> login(String username, String password, {String otp = ''}) async {
+  Future<FbUser> login(String username, String password,
+      {String otp = ''}) async {
     final resp = await _dio.postUri(
       _endpoint('auth/login')
           .replace(queryParameters: {'username': username, 'recaptcha': ''}),
@@ -237,7 +260,10 @@ class FileBrowserClient {
     final isRenew = req.extra[_kRenewMarker] == true;
     final alreadyRetried = req.extra[_kRetriedMarker] == true;
 
-    if (!is401 || !wasAuthenticated || isRenew || alreadyRetried ||
+    if (!is401 ||
+        !wasAuthenticated ||
+        isRenew ||
+        alreadyRetried ||
         _token == null) {
       handler.next(err);
       return;
@@ -260,7 +286,12 @@ class FileBrowserClient {
 
     // Replay the original request once with the refreshed token.
     req.extra[_kRetriedMarker] = true;
-    req.headers['Authorization'] = 'Bearer $_token';
+    final previous = req.headers['Authorization'];
+    final token = _token!;
+    req.headers['Authorization'] =
+        previous is String && previous.toLowerCase().startsWith('basic ')
+            ? basicAuthorization(token)
+            : 'Bearer $token';
     // A consumed request stream cannot be replayed after token renewal.
     final uploadBytes = req.extra[_kUploadBytes];
     if (uploadBytes is Uint8List) {
@@ -284,6 +315,32 @@ class FileBrowserClient {
     final data = resp.data;
     final map = data is String ? jsonDecode(data) : data;
     return FbResource.fromJson(map as Map<String, dynamic>);
+  }
+
+  /// Media tags for a directory or file.
+  ///
+  /// Quantum v2.0.2: `GET /api/media/metadata?source=&path=&albumArt=true`.
+  /// A directory body matches a resources listing: each audio file is in
+  /// `files` (the web client also accepts `items`) and carries `metadata`.
+  ///
+  /// [source] overrides the client's selected source for this request only.
+  /// It does not call [setSource]. Tag parsing is defensive — unknown shapes
+  /// become null fields instead of throwing.
+  Future<FbMediaListing> mediaMetadata(
+    String path, {
+    String? source,
+    bool albumArt = true,
+  }) async {
+    await renewIfNeeded();
+    final resp = await _dio.getUri(
+      _scopedUri('media/metadata', {
+        'path': path,
+        'albumArt': albumArt ? 'true' : 'false',
+        if (source != null) 'source': source,
+      }),
+      options: _authOptions(),
+    );
+    return FbMediaListing.fromJson(_asMap(resp.data));
   }
 
   /// Lightweight remote-existence probe (e.g. for upload conflict detection).
@@ -320,9 +377,17 @@ class FileBrowserClient {
 
   /// Raw file URL for in-app viewing/streaming. [inline] sets inline
   /// disposition. Requires [authHeaders].
-  Uri rawUri(String path, {bool inline = false}) => _scopedUri(
+  ///
+  /// Audio and video must omit [inline]: Quantum 2.0 answers `inline=true`
+  /// with 403 for those downloads. [source] overrides the selected source for
+  /// this URL only and does not call [setSource].
+  Uri rawUri(String path, {bool inline = false, String? source}) => _scopedUri(
         'resources/download',
-        {'file': path, if (inline) 'inline': 'true'},
+        {
+          'file': path,
+          if (inline) 'inline': 'true',
+          if (source != null) 'source': source,
+        },
       );
 
   /// Direct download URL for [path] (a single file, or a bundle with `algo`).
@@ -354,20 +419,106 @@ class FileBrowserClient {
   }
 
   /// Thumbnail/preview URL. [size] is 'small', 'large' or 'original'. Requires
-  /// [authHeaders].
-  Uri previewUri(String path, {String size = 'small'}) => _scopedUri(
+  /// [authHeaders]. [source] overrides the selected source for this URL only.
+  Uri previewUri(String path, {String size = 'small', String? source}) =>
+      _scopedUri(
         'resources/preview',
-        {'path': path, 'size': size, 'inline': 'true'},
+        {
+          'path': path,
+          'size': size,
+          'inline': 'true',
+          if (source != null) 'source': source,
+        },
       );
 
   /// Upload target URL: `POST` here with the file's raw bytes as the body.
   /// The server replies 409 Conflict when the path exists and [override] is
   /// false.
-  Uri uploadUri(String path, {bool override = true, String? sourceName}) => _scopedUri(
+  Uri uploadUri(String path, {bool override = true, String? sourceName}) =>
+      _scopedUri(
         'resources',
-        {'path': path, 'override': override.toString(),
-          if (sourceName != null) 'source': sourceName},
+        {
+          'path': path,
+          'override': override.toString(),
+          if (sourceName != null) 'source': sourceName
+        },
       );
+
+  /// WebDAV URL for [path] on [sourceName] or the selected source.
+  ///
+  /// Quantum 2.0.2 applies [mtimeHeaderName] only on this PUT, not on
+  /// `POST /api/resources`.
+  Uri webDavUri(String path, {String? sourceName}) {
+    final source = sourceName ?? _source;
+    if (source == null || source.isEmpty) {
+      throw StateError('No source selected');
+    }
+    final encodedPath = [
+      for (final part in path.split('/'))
+        if (part.isNotEmpty) Uri.encodeComponent(part),
+    ].join('/');
+    return Uri.parse(
+      '$_baseUrl/dav/${Uri.encodeComponent(source)}/$encodedPath',
+    );
+  }
+
+  /// Uploads [body] with WebDAV PUT and stores [modified] as the file mtime.
+  ///
+  /// Quantum 2.0.2 can store a modification time this way. It has no field
+  /// for a separate creation or birth time; `os.Chtimes` sets mtime only.
+  /// [override] false fails with HTTP 409 when the path already exists.
+  Future<void> putWebDav(
+    String path, {
+    required Stream<List<int>> body,
+    required int length,
+    DateTime? modified,
+    String? sourceName,
+    bool override = false,
+    void Function(int sent, int total)? onSendProgress,
+    CancelToken? cancelToken,
+  }) async {
+    await renewIfNeeded();
+    if (!override && await resourceExists(path)) {
+      throw DioException(
+        requestOptions: RequestOptions(path: path),
+        message: 'Resource already exists',
+        type: DioExceptionType.badResponse,
+        response: Response(
+          requestOptions: RequestOptions(path: path),
+          statusCode: 409,
+        ),
+      );
+    }
+    final stamp = mtimeHeaderValue(modified);
+    final token = _token;
+    await _dio.putUri(
+      webDavUri(path, sourceName: sourceName),
+      data: body,
+      options: Options(
+        responseType: ResponseType.plain,
+        headers: {
+          if (token != null) 'Authorization': basicAuthorization(token),
+          if (stamp != null) mtimeHeaderName: stamp,
+          Headers.contentLengthHeader: length,
+          Headers.contentTypeHeader: 'application/octet-stream',
+        },
+      ),
+      onSendProgress: onSendProgress,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Headers a resources upload can send so a server that understands them
+  /// keeps [modified]. Quantum 2.0.2 ignores these on `POST /api/resources`;
+  /// [putWebDav] is what that version stores.
+  static Map<String, String> mtimeHeaders(DateTime? modified) {
+    final stamp = mtimeHeaderValue(modified);
+    if (stamp == null) return const {};
+    return {
+      mtimeHeaderName: stamp,
+      restMtimeHeaderName: stamp,
+    };
+  }
 
   /// Uploads one chunk of a chunked (resumable) upload.
   ///
@@ -397,6 +548,7 @@ class FileBrowserClient {
     required String sessionId,
     String? sourceName,
     bool override = false,
+    DateTime? modified,
     void Function(int sent, int total)? onSendProgress,
     CancelToken? cancelToken,
   }) async {
@@ -411,6 +563,7 @@ class FileBrowserClient {
           'X-File-Upload-Session': sessionId,
           'X-File-Chunk-Offset': '$offset',
           'X-File-Total-Size': '$totalSize',
+          ...mtimeHeaders(modified),
           Headers.contentLengthHeader: bytes.length,
           Headers.contentTypeHeader: 'application/octet-stream',
         },
@@ -427,8 +580,8 @@ class FileBrowserClient {
   /// in-flight chunk request.
   Future<void> pauseUpload(String path, {String? sourceName}) async {
     await _dio.postUri(
-      _scopedUri('resources/pause', {'path': path,
-        if (sourceName != null) 'source': sourceName}),
+      _scopedUri('resources/pause',
+          {'path': path, if (sourceName != null) 'source': sourceName}),
       options: _authOptions(),
     );
   }
@@ -479,7 +632,8 @@ class FileBrowserClient {
         'overwrite': overwrite,
         'rename': keepBoth,
       }),
-      options: Options(headers: _bearer(), contentType: Headers.jsonContentType),
+      options:
+          Options(headers: _bearer(), contentType: Headers.jsonContentType),
     );
   }
 
@@ -507,13 +661,14 @@ class FileBrowserClient {
     final qp = <String, dynamic>{
       'query': query,
       if (_source != null) 'sources': _source,
-        if (_source != null) 'scope': '$_source:$base',
+      if (_source != null) 'scope': '$_source:$base',
     };
     final resp = await _dio.getUri(
       _endpoint('tools/search').replace(queryParameters: qp),
       options: _authOptions(),
     );
-    final data = resp.data is String ? jsonDecode(resp.data as String) : resp.data;
+    final data =
+        resp.data is String ? jsonDecode(resp.data as String) : resp.data;
     if (data is! List) return const [];
     return data
         .whereType<Map>()
@@ -578,7 +733,8 @@ class FileBrowserClient {
         'expires': expires ?? '',
         'unit': unit ?? '',
       }),
-      options: Options(headers: _bearer(), contentType: Headers.jsonContentType),
+      options:
+          Options(headers: _bearer(), contentType: Headers.jsonContentType),
     );
     return FbShare.fromJson(_asMap(resp.data));
   }
@@ -646,9 +802,9 @@ class FileBrowserClient {
     final parts = jwt.split('.');
     if (parts.length != 3) return null;
     try {
-      final payload =
-          jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))))
-              as Map<String, dynamic>;
+      final payload = jsonDecode(
+              utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))))
+          as Map<String, dynamic>;
       final exp = payload['exp'];
       if (exp is! num) return null;
       return DateTime.fromMillisecondsSinceEpoch((exp * 1000).toInt());
